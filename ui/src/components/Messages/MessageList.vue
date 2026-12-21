@@ -83,8 +83,13 @@ function ownReaction(message: WhatsAppMessage) {
 
 // —— the message menu: right-click on a computer, a long press and a bottom sheet on a phone ——
 
-/** The message whose menu is open, or about to be. */
-const menuMessage = ref<WhatsAppMessage | null>(null);
+/** The message whose menu is open, or about to be; by name, so a refresh shows its new state. */
+const menuMessageName = ref<string | null>(null);
+const menuMessage = computed(
+	() => props.messages.find((message) => message.name === menuMessageName.value) || null
+);
+/** Read on the press: a Mac selects the word under the pointer before `contextmenu`. */
+let selectedAtPress: boolean | null = null;
 const sheetOpen = ref(false);
 
 const menuActions = computed(() =>
@@ -126,10 +131,9 @@ const contextMenuOptions = computed(() => {
 	].filter(Boolean);
 });
 
-function messageAt(target: EventTarget | null): WhatsAppMessage | null {
+function messageNameAt(target: EventTarget | null): string | null {
 	const bubble = (target as Element | null)?.closest?.("[data-message-name]");
-	const name = bubble?.getAttribute("data-message-name");
-	return props.messages.find((message) => message.name === name) || null;
+	return bubble?.getAttribute("data-message-name") || null;
 }
 
 /**
@@ -137,7 +141,9 @@ function messageAt(target: EventTarget | null): WhatsAppMessage | null {
  * selected text, links and media, and anywhere outside a bubble with something to offer.
  */
 function onContextMenu(event: MouseEvent) {
-	menuMessage.value = messageAt(event.target);
+	menuMessageName.value = messageNameAt(event.target);
+	const hasSelection = selectedAtPress ?? hasSelectionIn(event.target);
+	selectedAtPress = null;
 	if (props.phone) {
 		// a phone's long press sends `contextmenu` too; the sheet answers it
 		event.preventDefault();
@@ -146,7 +152,7 @@ function onContextMenu(event: MouseEvent) {
 	}
 	const keepsNativeMenu =
 		!hasMenu.value ||
-		hasSelectionIn(event.target) ||
+		hasSelection ||
 		Boolean((event.target as Element).closest?.("a, img, video, audio"));
 	if (keepsNativeMenu) event.stopPropagation();
 }
@@ -166,7 +172,9 @@ const startLongPress = longPressHandler(() => {
  * prop says: a phone opens the sheet instead, and a bubble with nothing to offer opens neither.
  */
 function onPointerDown(event: PointerEvent) {
-	menuMessage.value = messageAt(event.target);
+	menuMessageName.value = messageNameAt(event.target);
+	const opensMenu = event.button === 2 || (event.button === 0 && event.ctrlKey);
+	selectedAtPress = opensMenu ? hasSelectionIn(event.target) : null;
 	if (event.pointerType !== "mouse" && (props.phone || !hasMenu.value)) event.preventDefault();
 	if (props.phone) startLongPress(event);
 }
